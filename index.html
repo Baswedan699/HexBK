@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sipaling BK</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+body{font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+.in{width:100%;border:1px solid #cbd5e1;border-radius:.6rem;padding:.55rem .75rem;background:#fff}
+.btn{background:#2563eb;color:#fff;font-weight:600;border-radius:.6rem;padding:.55rem 1rem}
+.alt{background:#fff;color:#0f172a;border:1px solid #cbd5e1;font-weight:600;border-radius:.6rem;padding:.55rem 1rem}
+.spin{width:44px;height:44px;border:4px solid #1e293b;border-top-color:#2563eb;border-radius:50%;animation:s .8s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body class="bg-slate-100 text-slate-900">
+<div id="root">
+  <div class="fixed inset-0 bg-slate-900 flex flex-col items-center justify-center gap-4 text-white">
+    <div class="spin"></div><b>Memuat Sipaling BK…</b>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+
+<script type="text/babel">
+const {useState, useEffect} = React;
+const today = () => new Date().toLocaleDateString('en-CA');
+const base = ['tanggal:date','nis:siswa'];
+// kolom:tipe:pilihan
+const MODULES = {
+  Siswa: {sheet:'Data_Siswa', title:'Master Siswa', f:['nis','nama','kelas','jk:select:L|P','wali','telepon']},
+  Kasus: {sheet:'Data_Pelanggaran', title:'Buku Kasus', f:[...base,'jenis','poin:number','tindakan:area']},
+  Konseling: {sheet:'Data_Konseling', title:'Buku Konseling', f:[...base,'layanan:select:Pribadi|Sosial|Belajar|Karier','masalah:area','solusi:area','tindak_lanjut']},
+  Prestasi: {sheet:'Data_Prestasi', title:'Prestasi', f:[...base,'prestasi','tingkat:select:Sekolah|Kabupaten|Provinsi|Nasional|Internasional']},
+  HomeVisit: {sheet:'Data_HomeVisit', title:'Home Visit', f:[...base,'tujuan:area','hasil:area']},
+  Panggilan: {sheet:'Data_Panggilan', title:'Surat Panggilan', f:[...base,'nomor','jadwal:date','jam:time','keperluan:area']}
+};
+const MENU = {Dashboard:'Dashboard', Absensi:'Absensi Harian', Siswa:'Master Siswa', Kasus:'Buku Kasus', Pantauan:'Pantauan Siswa', Panggilan:'Surat Panggilan', Konseling:'Buku Konseling', Prestasi:'Prestasi', HomeVisit:'Home Visit', Pengaturan:'Pengaturan'};
+const label = k => k.replace(/_/g,' ').replace(/^./, c => c.toUpperCase());
+const cols = m => m.f.flatMap(s => { const k = s.split(':')[0]; return k === 'nis' && s.endsWith('siswa') ? ['nis','nama','kelas'] : [k]; });
+
+async function api(key, body) {
+  // text/plain = "simple request", sehingga tidak terkena preflight CORS
+  const res = await fetch(CONFIG.API_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({...body, key})});
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.data;
+}
+
+function kop(doc, c) {
+  doc.setFont('helvetica','bold').setFontSize(14).text(c.nama_sekolah || 'NAMA SEKOLAH', 105, 15, {align:'center'});
+  doc.setFont('helvetica','normal').setFontSize(9).text(c.alamat || '', 105, 21, {align:'center'});
+  doc.line(14, 25, 196, 25);
+}
+function report(title, head, body, c) {
+  const doc = new jspdf.jsPDF();
+  kop(doc, c);
+  doc.setFontSize(12).text('Laporan ' + title, 14, 33);
+  doc.autoTable({startY:37, head:[head.map(label)], body, styles:{fontSize:8}, headStyles:{fillColor:[37,99,235]}});
+  doc.save(`Laporan_${title}_${today()}.pdf`);
+}
+function surat(r, c) {
+  const doc = new jspdf.jsPDF();
+  kop(doc, c);
+  doc.setFontSize(11);
+  doc.text(`Nomor  : ${r.nomor || '-'}\nPerihal : Panggilan Orang Tua/Wali`, 14, 35);
+  doc.text(`Yth. Orang Tua/Wali dari ${r.nama}\ndi Tempat`, 14, 52);
+  doc.text(doc.splitTextToSize('Dengan hormat, kami mengharapkan kehadiran Bapak/Ibu di sekolah untuk membicarakan perkembangan putra/putri Bapak/Ibu, dengan rincian berikut.', 180), 14, 68);
+  doc.autoTable({startY:82, theme:'plain', body:[['Nama', r.nama], ['NIS / Kelas', `${r.nis} / ${r.kelas}`], ['Hari, tanggal', r.jadwal ? new Date(r.jadwal + 'T00:00').toLocaleDateString('id-ID', {dateStyle:'full'}) : '-'], ['Pukul', r.jam], ['Tempat', 'Ruang BK'], ['Keperluan', r.keperluan]]});
+  let y = doc.lastAutoTable.finalY + 10;
+  doc.text('Atas perhatian dan kerja samanya, kami ucapkan terima kasih.', 14, y);
+  if (y > 210) { doc.addPage(); y = 20; }
+  doc.text(`Mengetahui,\nKepala Sekolah\n\n\n\n${c.kepala || '................'}\nNIP. ${c.nip_kepala || ''}`, 14, y + 15);
+  doc.text(`${new Date(r.tanggal + 'T00:00').toLocaleDateString('id-ID', {dateStyle:'long'})}\nGuru BK\n\n\n\n${c.guru_bk || '................'}\nNIP. ${c.nip_bk || ''}`, 130, y + 15);
+  const cv = document.createElement('canvas');
+  JsBarcode(cv, 'BK' + r.id, {height:40, fontSize:14});
+  doc.addImage(cv.toDataURL(), 'PNG', 14, 270, 60, 18);
+  doc.save(`Panggilan_${r.nama}.pdf`);
+}
+
+function Crud({m, data, save, config, draft, clearDraft}) {
+  const [form, setForm] = useState(draft || null);
+  const [q, setQ] = useState('');
+  useEffect(() => { clearDraft(); }, []);
+  const rows = data[m.sheet].filter(r => Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase())).reverse();
+  const head = cols(m);
+  const set = o => setForm(f => ({...f, ...o}));
+  const submit = async e => {
+    e.preventDefault();
+    if (await save({sheet:m.sheet, action:form.id ? 'update' : 'create', data:form})) setForm(null);
+  };
+  const importXlsx = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    const wb = XLSX.read(await file.arrayBuffer());
+    const list = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:'', raw:false})
+      .map(r => Object.fromEntries(Object.entries(r).map(([k,v]) => [k.trim().toLowerCase(), String(v).trim()])))
+      .filter(r => r.nis && r.nama);
+    e.target.value = '';
+    if (!list.length) return alert('Tidak ada baris dengan kolom NIS dan Nama.');
+    if (await save({sheet:m.sheet, action:'bulk', keys:['nis'], data:list})) alert(list.length + ' baris siswa diimpor.');
+  };
+  const template = () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head]), 'Siswa');
+    XLSX.writeFile(wb, 'Template_Siswa.xlsx');
+  };
+  const field = spec => {
+    const [k, type, opt] = spec.split(':');
+    const p = {className:'in', value:form[k] || '', onChange:e => set({[k]:e.target.value}), required:['nis','nama','tanggal'].includes(k)};
+    let el = <input {...p} type={type || 'text'}/>;
+    if (type === 'area') el = <textarea {...p} rows="3"/>;
+    if (type === 'select') el = <select {...p}><option value="">Pilih</option>{opt.split('|').map(o => <option key={o}>{o}</option>)}</select>;
+    if (type === 'siswa') el = <select {...p} onChange={e => { const s = data.Data_Siswa.find(x => x.nis === e.target.value); set({nis:e.target.value, nama:s?.nama || '', kelas:s?.kelas || ''}); }}>
+      <option value="">Pilih siswa</option>{data.Data_Siswa.map(s => <option key={s.id} value={s.nis}>{s.nama} ({s.kelas})</option>)}</select>;
+    return <label key={k} className="block text-sm font-semibold">{type === 'siswa' ? 'Siswa' : label(k)}{el}</label>;
+  };
+  return <div className="space-y-4">
+    <div className="flex flex-wrap gap-2">
+      <input className="in sm:!w-64" placeholder="Cari data" value={q} onChange={e => setQ(e.target.value)}/>
+      <button className="btn" onClick={() => setForm(m.f.includes('tanggal:date') ? {tanggal:today()} : {})}>Tambah data</button>
+      <button className="alt" onClick={() => report(m.title, head, rows.map(r => head.map(k => r[k])), config)}>Unduh PDF</button>
+      {m.sheet === 'Data_Siswa' && <><label className="alt cursor-pointer">Impor Excel<input type="file" accept=".xlsx,.xls,.csv" hidden onChange={importXlsx}/></label><button className="alt" onClick={template}>Unduh template</button></>}
+    </div>
+    <div className="bg-white rounded-xl border overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="bg-slate-900 text-white"><tr>{head.map(k => <th key={k} className="p-3 text-left whitespace-nowrap">{label(k)}</th>)}<th className="p-3">Aksi</th></tr></thead>
+        <tbody>{rows.map(r => <tr key={r.id} className="border-t hover:bg-blue-50">
+          {head.map(k => <td key={k} className="p-3 min-w-[7rem]">{r[k]}</td>)}
+          <td className="p-3 whitespace-nowrap space-x-3 font-semibold">
+            {m.sheet === 'Data_Panggilan' && <button onClick={() => surat(r, config)}>Cetak</button>}
+            <button className="text-blue-600" onClick={() => setForm(r)}>Ubah</button>
+            <button className="text-red-600" onClick={() => confirm('Hapus data ini?') && save({sheet:m.sheet, action:'delete', data:r})}>Hapus</button>
+          </td></tr>)}</tbody>
+      </table>
+      {!rows.length && <p className="p-6 text-center text-slate-500">Belum ada data. Pilih “Tambah data” untuk mulai.</p>}
+    </div>
+    {form && <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+      <form onSubmit={submit} className="bg-white rounded-2xl p-5 w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-3">
+        <h2 className="font-extrabold text-lg">{form.id ? 'Ubah' : 'Tambah'} {m.title}</h2>
+        {m.f.map(field)}
+        <div className="flex gap-2 justify-end"><button type="button" className="alt" onClick={() => setForm(null)}>Batal</button><button className="btn">Simpan</button></div>
+      </form></div>}
+  </div>;
+}
+
+function Absensi({data, save, config}) {
+  const [tgl, setTgl] = useState(today());
+  const [kelas, setKelas] = useState('');
+  const [pick, setPick] = useState({});
+  const classes = [...new Set(data.Data_Siswa.map(s => s.kelas))].sort();
+  const list = data.Data_Siswa.filter(s => s.kelas === kelas);
+  const stat = s => pick[s.nis] || data.Data_Absensi.find(a => a.tanggal === tgl && a.nis === s.nis)?.status || 'Hadir';
+  const rows = () => list.map(s => ({tanggal:tgl, nis:s.nis, nama:s.nama, kelas, status:stat(s)}));
+  const head = ['tanggal','nis','nama','kelas','status'];
+  return <div className="space-y-4">
+    <div className="flex flex-wrap gap-2">
+      <input type="date" className="in !w-auto" value={tgl} onChange={e => { setTgl(e.target.value); setPick({}); }}/>
+      <select className="in !w-auto" value={kelas} onChange={e => { setKelas(e.target.value); setPick({}); }}><option value="">Pilih kelas</option>{classes.map(k => <option key={k}>{k}</option>)}</select>
+      {list.length > 0 && <><button className="btn" onClick={async () => await save({sheet:'Data_Absensi', action:'bulk', keys:['tanggal','nis'], data:rows()}) && alert('Absensi disimpan.')}>Simpan absensi</button>
+      <button className="alt" onClick={() => report(`Absensi ${kelas}`, head, rows().map(r => head.map(k => r[k])), config)}>Unduh PDF</button></>}
+    </div>
+    {list.map(s => <div key={s.id} className="bg-white border rounded-xl p-3 flex flex-wrap justify-between gap-2">
+      <b>{s.nama}</b>
+      <div className="flex gap-1">{['Hadir','Sakit','Izin','Alpa'].map(o => <button key={o} aria-pressed={stat(s) === o} onClick={() => setPick({...pick, [s.nis]:o})} className={'px-3 py-1 rounded-lg text-sm ' + (stat(s) === o ? 'bg-blue-600 text-white' : 'bg-slate-100')}>{o}</button>)}</div>
+    </div>)}
+    {!list.length && <p className="text-slate-500">Pilih kelas untuk mengisi absensi. Data kelas diambil dari Master Siswa.</p>}
+  </div>;
+}
+
+const summary = data => data.Data_Siswa.map(s => {
+  const poin = data.Data_Pelanggaran.filter(p => p.nis === s.nis).reduce((t,p) => t + (Number(p.poin) || 0), 0);
+  const alpa = data.Data_Absensi.filter(a => a.nis === s.nis && a.status === 'Alpa').length;
+  const level = poin >= 75 || alpa >= 5 ? 'Panggil orang tua' : poin >= 25 || alpa >= 3 ? 'Pembinaan' : '';
+  return {...s, poin, alpa, level};
+}).filter(s => s.level).sort((a,b) => b.poin - a.poin);
+
+function Pantauan({data, call}) {
+  const list = summary(data);
+  return <div className="space-y-2">
+    {list.map(s => <div key={s.id} className="bg-white border-l-4 border-blue-600 rounded-lg p-4 flex flex-wrap justify-between items-center gap-2">
+      <div><b>{s.nama}</b> ({s.kelas})<div className="text-sm text-slate-600">{s.poin} poin, {s.alpa} kali alpa. Saran: {s.level.toLowerCase()}</div></div>
+      <button className="btn" onClick={() => call(s)}>Buat surat panggilan</button>
+    </div>)}
+    {!list.length && <p className="text-slate-500">Belum ada siswa yang perlu dipantau.</p>}
+  </div>;
+}
+
+function Dashboard({data}) {
+  const stats = [['Siswa', data.Data_Siswa.length], ['Kasus', data.Data_Pelanggaran.length], ['Konseling', data.Data_Konseling.length], ['Prestasi', data.Data_Prestasi.length], ['Home visit', data.Data_HomeVisit.length], ['Surat panggilan', data.Data_Panggilan.length], ['Alpa hari ini', data.Data_Absensi.filter(a => a.tanggal === today() && a.status === 'Alpa').length], ['Perlu dipantau', summary(data).length]];
+  const max = Math.max(1, ...stats.slice(1,6).map(s => s[1]));
+  const snap = async () => {
+    const cv = await html2canvas(document.getElementById('dash'), {scale:2});
+    const doc = new jspdf.jsPDF();
+    doc.addImage(cv.toDataURL('image/png'), 'PNG', 10, 10, 190, Math.min(277, 190 * cv.height / cv.width));
+    doc.save('Dashboard_BK.pdf');
+  };
+  return <div className="space-y-4">
+    <button className="alt" onClick={snap}>Unduh ringkasan PDF</button>
+    <div id="dash" className="space-y-4 bg-slate-100 p-1">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{stats.map(([n,v], i) => <div key={n} className={'rounded-xl p-4 ' + (i ? 'bg-white border' : 'bg-blue-600 text-white')}><div className="text-3xl font-extrabold">{v}</div>{n}</div>)}</div>
+      <div className="bg-slate-900 text-white rounded-xl p-5 space-y-3"><b>Catatan layanan BK</b>
+        {stats.slice(1,6).map(([n,v]) => <div key={n} className="text-sm">{n}: {v}<div className="h-2 bg-slate-700 rounded"><div className="h-2 bg-blue-500 rounded" style={{width:v / max * 100 + '%'}}/></div></div>)}
+      </div>
+    </div>
+  </div>;
+}
+
+function Pengaturan({data, save}) {
+  const [f, setF] = useState(data.Data_Config[0] || {});
+  return <form className="bg-white border rounded-xl p-5 max-w-lg space-y-3" onSubmit={async e => { e.preventDefault(); await save({sheet:'Data_Config', action:f.id ? 'update' : 'create', data:f}) && alert('Pengaturan disimpan.'); }}>
+    {['nama_sekolah','alamat','guru_bk','nip_bk','kepala','nip_kepala'].map(k => <label key={k} className="block text-sm font-semibold">{label(k)}<input className="in" value={f[k] || ''} onChange={e => setF({...f, [k]:e.target.value})}/></label>)}
+    <button className="btn">Simpan pengaturan</button>
+  </form>;
+}
+
+function App() {
+  const [key, setKey] = useState(sessionStorage.getItem('bk_key') || '');
+  const [data, setData] = useState(null);
+  const [page, setPage] = useState('Dashboard');
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const run = async (body, k = key) => {
+    setBusy(true);
+    try { setData(await api(k, body)); return true; }
+    catch (e) { alert('Gagal: ' + e.message); return false; }
+    finally { setBusy(false); }
+  };
+  const login = async k => { if (await run({action:'list'}, k)) sessionStorage.setItem('bk_key', k); };
+  useEffect(() => { if (key) login(key); }, []);
+  const loading = busy && <div className="fixed inset-0 z-[60] bg-slate-900/40 flex items-center justify-center"><div className="spin"/></div>;
+
+  if (!data) return <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">{loading}
+    <form className="bg-white rounded-2xl p-6 w-full max-w-sm space-y-3" onSubmit={e => { e.preventDefault(); login(key); }}>
+      <h1 className="text-2xl font-extrabold">Sipaling BK</h1>
+      <p className="text-sm text-slate-600">Sistem informasi guru bimbingan konseling</p>
+      <input type="password" className="in" placeholder="Kunci akses" required value={key} onChange={e => setKey(e.target.value)}/>
+      <button className="btn w-full">Masuk</button>
+    </form></div>;
+
+  const config = data.Data_Config[0] || {};
+  const props = {data, save:run, config};
+  const call = s => { setDraft({tanggal:today(), nis:s.nis, nama:s.nama, kelas:s.kelas, keperluan:`Pembinaan: ${s.poin} poin pelanggaran, ${s.alpa} kali alpa.`}); setPage('Panggilan'); };
+  return <div className="min-h-screen md:flex">{loading}
+    <header className="md:hidden bg-slate-900 text-white p-4 flex justify-between sticky top-0 z-30"><b>Sipaling BK</b><button onClick={() => setOpen(!open)}>Menu</button></header>
+    <nav className={(open ? 'block' : 'hidden') + ' md:block bg-slate-900 text-slate-300 md:w-60 shrink-0 p-3 md:h-screen md:sticky md:top-0 overflow-y-auto'}>
+      <div className="hidden md:block text-white text-xl font-extrabold p-3">Sipaling BK</div>
+      {Object.entries(MENU).map(([k,v]) => <button key={k} onClick={() => { setPage(k); setOpen(false); }} className={'block w-full text-left px-3 py-2 rounded-lg ' + (page === k ? 'bg-blue-600 text-white font-semibold' : 'hover:bg-slate-800')}>{v}</button>)}
+      <button className="block px-3 py-2 mt-4" onClick={() => { sessionStorage.clear(); setData(null); setKey(''); }}>Keluar</button>
+    </nav>
+    <main className="flex-1 min-w-0 p-4 md:p-8">
+      <h1 className="text-2xl font-extrabold mb-4">{MENU[page]}</h1>
+      {page === 'Dashboard' ? <Dashboard data={data}/> :
+       page === 'Absensi' ? <Absensi {...props}/> :
+       page === 'Pantauan' ? <Pantauan data={data} call={call}/> :
+       page === 'Pengaturan' ? <Pengaturan {...props}/> :
+       <Crud key={page} m={MODULES[page]} {...props} draft={page === 'Panggilan' ? draft : null} clearDraft={() => setDraft(null)}/>}
+    </main>
+  </div>;
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
