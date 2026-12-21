@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIP-BK | Sistem Informasi Guru Bimbingan Konseling</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              dark: '#0f172a',
+              primary: '#2563eb',
+              hover: '#1d4ed8'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <!-- React 18 UMD & Babel Standalone -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- SheetJS (Import Excel) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+
+  <!-- jsPDF, AutoTable, html2canvas, JsBarcode -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: #f1f5f9; }
+    #preloader {
+      position: fixed; inset: 0; z-index: 9999;
+      background: #0f172a; color: #fff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      transition: opacity 0.4s ease, visibility 0.4s ease;
+    }
+    #preloader.hidden-loader { opacity: 0; visibility: hidden; }
+    .spinner {
+      width: 48px; height: 48px;
+      border: 4px solid rgba(59, 130, 246, 0.25);
+      border-top-color: #2563eb;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body>
+  <!-- Preloader -->
+  <div id="preloader">
+    <div class="spinner mb-4"></div>
+    <h1 class="text-xl font-bold tracking-wide">SIP-BK</h1>
+    <p class="text-xs text-slate-400 mt-1">Memuat Sistem Informasi Bimbingan Konseling...</p>
+  </div>
+
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // =========================================================================
+    // KONFIGURASI API GOOGLE APPS SCRIPT
+    // Ganti URL di bawah ini dengan URL Web App hasil Deploy Apps Script Anda
+    // =========================================================================
+    const API_URL = localStorage.getItem('sipbk_api_url') || "PASTE_URL_WEB_APP_GAS_DISINI";
+
+    const DEFAULT_CONFIG = {
+      nama_sekolah: 'SMA Negeri 1 Nusantara',
+      alamat_sekolah: 'Jl. Pendidikan No. 1, Indonesia',
+      kepala_sekolah: 'Dr. H. Ahmad Fauzi, M.Pd',
+      nip_kepsek: '19700101 199501 1 001',
+      guru_bk: 'Siti Aminah, S.Pd',
+      nip_guru_bk: '19850512 201001 2 005'
+    };
+
+    const DEMO_DATA = {
+      Data_Siswa: [
+        { id: '1', nis: '2026001', nama: 'Budi Santoso', kelas: 'XI IPA 1', jk: 'L', nama_ortu: 'Hendra Santoso', no_hp_ortu: '081234567890', alamat: 'Jl. Merdeka No. 10', poin_total: '25' },
+        { id: '2', nis: '2026002', nama: 'Siti Rahmawati', kelas: 'XI IPS 2', jk: 'P', nama_ortu: 'M. Yusuf', no_hp_ortu: '081298765432', alamat: 'Jl. Sudirman No. 4', poin_total: '0' }
+      ],
+      Data_Pelanggaran: [
+        { id: '101', tanggal: '2026-12-20', siswa_id: '1', nama_siswa: 'Budi Santoso', kelas: 'XI IPA 1', jenis_pelanggaran: 'Terlambat lebih dari 15 menit', poin: '10', tindak_lanjut: 'Teguran lisan', guru_bk: 'Siti Aminah, S.Pd' }
+      ],
+      Data_Konseling: [
+        { id: '201', tanggal: '2026-12-19', siswa_id: '2', nama_siswa: 'Siti Rahmawati', kelas: 'XI IPS 2', kategori: 'Karir', permasalahan: 'Kebingungan memilih jurusan kuliah', solusi: 'Asesmen minat bakat & diskusi', status: 'Selesai', guru_bk: 'Siti Aminah, S.Pd' }
+      ],
+      Data_Prestasi: [
+        { id: '301', tanggal: '2026-12-10', siswa_id: '2', nama_siswa: 'Siti Rahmawati', kelas: 'XI IPS 2', nama_prestasi: 'Olimpiade Ekonomi', tingkat: 'Provinsi', peringkat: 'Juara 1', keterangan: 'Medali Emas' }
+      ],
+      Data_HomeVisit: [],
+      Data_Absensi: [
+        { id: '501', tanggal: new Date().toISOString().split('T')[0], siswa_id: '1', nama_siswa: 'Budi Santoso', kelas: 'XI IPA 1', status: 'Hadir', keterangan: '-' }
+      ],
+      Data_Panggilan: [],
+      Data_Config: []
+    };
+
+    const isApiConfigured = (url) => url && url.startsWith('https://script.google.com/');
+
+    function App() {
+      const [activeTab, setActiveTab] = useState('dashboard');
+      const [sidebarOpen, setSidebarOpen] = useState(false);
+      const [apiUrl, setApiUrl] = useState(API_URL);
+      const [loading, setLoading] = useState(false);
+      const [toast, setToast] = useState(null);
+      const [db, setDb] = useState(DEMO_DATA);
+      const [search, setSearch] = useState('');
+
+      // Config object helper
+      const config = useMemo(() => {
+        const obj = { ...DEFAULT_CONFIG };
+        (db.Data_Config || []).forEach(item => {
+          if (item.key) obj[item.key] = item.value;
+        });
+        return obj;
+      }, [db.Data_Config]);
+
+      const showToast = (msg, type = 'success') => {
+        setToast({ msg, type });
+        setTimeout(() => setToast(null), 3500);
+      };
+
+      const fetchAllData = async (urlOverride) => {
+        const targetUrl = urlOverride || apiUrl;
+        if (!isApiConfigured(targetUrl)) return;
+        setLoading(true);
+        try {
+          const res = await fetch(`${targetUrl}?action=getAll`);
+          const json = await res.json();
+          if (json.status === 'success' && json.data) {
+            setDb(json.data);
+            showToast('Data berhasil disinkronisasi dari Google Sheets');
+          } else {
+            showToast(json.message || 'Gagal memuat data', 'error');
+          }
+        } catch (err) {
+          showToast('Koneksi API gagal. Pastikan URL & akses GAS sudah benar.', 'error');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      useEffect(() => {
+        const loader = document.getElementById('preloader');
+        if (loader) {
+          setTimeout(() => loader.classList.add('hidden-loader'), 400);
+        }
+        if (isApiConfigured(apiUrl)) {
+          fetchAllData(apiUrl);
+        }
+      }, []);
+
+      const apiPost = async (sheet, action, payload, id = null) => {
+        if (!isApiConfigured(apiUrl)) {
+          // Mode Demo lokal jika API belum diisi
+          setDb(prev => {
+            const list = [...(prev[sheet] || [])];
+            if (action === 'create') {
+              list.push({ id: String(Date.now()), ...payload });
+            } else if (action === 'bulk_create') {
+              payload.forEach((p, idx) => list.push({ id: String(Date.now() + idx), ...p }));
+            } else if (action === 'delete') {
+              return { ...prev, [sheet]: list.filter(x => String(x.id) !== String(id)) };
+            }
+            return { ...prev, [sheet]: list };
+          });
+          showToast('Tersimpan di Mode Demo (Hubungkan URL GAS untuk database permanen)');
+          return true;
+        }
+        setLoading(true);
+        try {
+          const res = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ sheet, action, data: payload, id })
+          });
+          const json = await res.json();
+          if (json.status === 'success') {
+            showToast(json.message || 'Berhasil');
+            await fetchAllData();
+            return true;
+          }
+          showToast(json.message || 'Operasi gagal', 'error');
+          return false;
+        } catch (err) {
+          showToast('Gagal mengirim data ke server', 'error');
+          return false;
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // Kalkulasi Poin Siswa untuk Pantauan
+      const siswaWithPoin = useMemo(() => {
+        const poinMap = {};
+        (db.Data_Pelanggaran || []).forEach(p => {
+          const sid = String(p.siswa_id || p.nama_siswa);
+          poinMap[sid] = (poinMap[sid] || 0) + (parseInt(p.poin, 10) || 0);
+        });
+        return (db.Data_Siswa || []).map(s => ({
+          ...s,
+          hitung_poin: (poinMap[String(s.id)] || 0) + (poinMap[s.nama] || 0)
+        }));
+      }, [db.Data_Siswa, db.Data_Pelanggaran]);
+
+      // Export PDF Tabel
+      const exportTablePDF = (title, columns, rows) => {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        doc.setFontSize(14);
+        doc.text(config.nama_sekolah, 14, 15);
+        doc.setFontSize(11);
+        doc.text(title, 14, 22);
+        doc.setFontSize(9);
+        doc.text(`Dicetak pada: ${new Date().toLocaleString('id-ID')}`, 14, 28);
+        doc.autoTable({
+          startY: 33,
+          head: [columns],
+          body: rows,
+          headStyles: { fillColor: [15, 23, 42] }
+        });
+        doc.save(`${title.replace(/\s+/g, '_')}.pdf`);
+      };
+
+      // Cetak Surat Panggilan + Barcode
+      const printSuratPanggilan = (item) => {
+        const barcodeCanvas = document.createElement('canvas');
+        JsBarcode(barcodeCanvas, item.nomor_surat || item.id, { format: 'CODE128', height: 40, width: 1.5, displayValue: true });
+        const barcodeDataUrl = barcodeCanvas.toDataURL('image/png');
+
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(14);
+        doc.text(config.nama_sekolah.toUpperCase(), 105, 18, { align: 'center' });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.text(config.alamat_sekolah, 105, 24, { align: 'center' });
+        doc.setLineWidth(0.6);
+        doc.line(15, 28, 195, 28);
+
+        doc.setFontSize(11);
+        doc.text(`Nomor   : ${item.nomor_surat || '-'}`, 15, 40);
+        doc.text(`Tanggal : ${item.tanggal_surat || '-'}`, 15, 46);
+        doc.text(`Perihal : ${item.perihal || 'Panggilan Orang Tua / Wali'}`, 15, 52);
+
+        doc.text('Kepada Yth.', 15, 65);
+        doc.text(`Orang Tua / Wali dari: ${item.nama_siswa} (${item.kelas})`, 15, 71);
+        doc.text('Di Tempat', 15, 77);
+
+        const bodyText = `Dengan hormat, mengharap kehadiran Bapak/Ibu/Wali dari siswa tersebut di atas pada:\n\n` +
+          `Hari / Tanggal : ${item.tanggal_hadir || '-'}\n` +
+          `Waktu          : ${item.waktu_hadir || '-'}\n` +
+          `Tempat         : Ruang Bimbingan Konseling (BK) ${config.nama_sekolah}\n` +
+          `Keperluan      : ${item.perihal || 'Konsultasi Perkembangan Siswa'}\n\n` +
+          `Demikian surat panggilan ini kami sampaikan. Atas perhatian dan kehadirannya kami ucapkan terima kasih.`;
+        doc.text(doc.splitTextToSize(bodyText, 180), 15, 92);
+
+        doc.addImage(barcodeDataUrl, 'PNG', 15, 165, 60, 22);
+
+        doc.text('Guru Bimbingan Konseling,', 130, 165);
+        doc.setFont('helvetica', 'bold');
+        doc.text(config.guru_bk, 130, 190);
+        doc.setFont('helvetica', 'normal');
+        doc.text(`NIP. ${config.nip_guru_bk}`, 130, 195);
+
+        doc.save(`Surat_Panggilan_${item.nama_siswa.replace(/\s+/g, '_')}.pdf`);
+      };
+
+      // Import Excel Siswa via SheetJS
+      const handleImportExcel = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async (evt) => {
+          const wb = XLSX.read(evt.target.result, { type: 'binary' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const json = XLSX.utils.sheet_to_json(ws);
+          const mapped = json.map(r => ({
+            nis: r.NIS || r.nis || '',
+            nama: r.Nama || r.nama || '',
+            kelas: r.Kelas || r.kelas || '',
+            jk: r.JK || r.jk || 'L',
+            nama_ortu: r.Nama_Ortu || r.nama_ortu || '',
+            no_hp_ortu: r.No_HP || r.no_hp_ortu || '',
+            alamat: r.Alamat || r.alamat || '',
+            poin_total: '0'
+          })).filter(x => x.nama);
+          if (mapped.length === 0) return showToast('Format kolom Excel tidak sesuai (gunakan header: NIS, Nama, Kelas, JK)', 'error');
+          await apiPost('Data_Siswa', 'bulk_create', mapped);
+          e.target.value = '';
+        };
+        reader.readAsBinaryString(file);
+      };
+
+      const menus = [
+        { id: 'dashboard', label: 'Dashboard', icon: 'fa-chart-pie' },
+        { id: 'absensi', label: 'Absensi Harian', icon: 'fa-calendar-check' },
+        { id: 'siswa', label: 'Master Siswa', icon: 'fa-users' },
+        { id: 'kasus', label: 'Buku Kasus', icon: 'fa-triangle-exclamation' },
+        { id: 'pantauan', label: 'Pantauan Siswa', icon: 'fa-eye' },
+        { id: 'panggilan', label: 'Surat Panggilan', icon: 'fa-envelope-open-text' },
+        { id: 'konseling', label: 'Buku Konseling', icon: 'fa-comments' },
+        { id: 'prestasi', label: 'Prestasi', icon: 'fa-trophy' },
+        { id: 'homevisit', label: 'Home Visit', icon: 'fa-house-user' },
+        { id: 'pengaturan', label: 'Pengaturan API', icon: 'fa-gear' }
+      ];
+
+      return (
+        <div className="min-h-screen flex bg-slate-100 text-slate-800">
+          {/* Toast Notification */}
+          {toast && (
+            <div className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg text-white text-sm font-medium flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-blue-600'}`}>
+              <i className={`fa-solid ${toast.type === 'error' ? 'fa-circle-xmark' : 'fa-circle-check'}`}></i>
+              {toast.msg}
+            </div>
+          )}
+
+          {/* Sidebar Overlay Mobile */}
+          {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-30 lg:hidden" onClick={() => setSidebarOpen(false)}></div>}
+
+          {/* Sidebar */}
+          <aside className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-200 flex flex-col transform transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+            <div className="p-5 border-b border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold text-lg shadow">BK</div>
+                <div>
+                  <h1 className="font-bold text-white leading-tight">SIP-BK</h1>
+                  <p className="text-xs text-slate-400">Bimbingan Konseling</p>
+                </div>
+              </div>
+              <button className="lg:hidden text-slate-400" onClick={() => setSidebarOpen(false)}><i className="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+              {menus.map(m => (
+                <button key={m.id} onClick={() => { setActiveTab(m.id); setSidebarOpen(false); setSearch(''); }}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === m.id ? 'bg-blue-600 text-white shadow' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
+                  <i className={`fa-solid ${m.icon} w-5 text-center`}></i>
+                  <span>{m.label}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="p-4 border-t border-slate-800 text-xs text-slate-400">
+              <div className="flex items-center gap-2 mb-1">
+                <span className={`w-2 h-2 rounded-full ${isApiConfigured(apiUrl) ? 'bg-emerald-400' : 'bg-amber-400'}`}></span>
+                <span>{isApiConfigured(apiUrl) ? 'Terhubung ke Sheets' : 'Mode Demo Lokal'}</span>
+              </div>
+              <p className="truncate">{config.nama_sekolah}</p>
+            </div>
+          </aside>
+
+          {/* Main Area */}
+          <div className="flex-1 flex flex-col min-w-0">
+            <header className="bg-white border-b border-slate-200 px-4 lg:px-6 py-3 flex items-center justify-between sticky top-0 z-20">
+              <div className="flex items-center gap-3">
+                <button className="lg:hidden p-2 rounded-lg hover:bg-slate-100" onClick={() => setSidebarOpen(true)}>
+                  <i className="fa-solid fa-bars text-lg"></i>
+                </button>
+                <h2 className="font-bold text-slate-800 text-lg capitalize">{menus.find(m => m.id === activeTab)?.label}</h2>
+              </div>
+              <div className="flex items-center gap-2">
+                {loading && <span className="text-xs text-blue-600 font-medium"><i className="fa-solid fa-spinner fa-spin mr-1"></i>Sync...</span>}
+                <button onClick={() => fetchAllData()} className="px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition">
+                  <i className="fa-solid fa-rotate mr-1"></i> Refresh
+                </button>
+              </div>
+            </header>
+
+            <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
+              {/* DASHBOARD */}
+              {activeTab === 'dashboard' && (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                    <StatCard title="Total Siswa" value={(db.Data_Siswa || []).length} icon="fa-users" color="bg-blue-600" />
+                    <StatCard title="Kasus / Pelanggaran" value={(db.Data_Pelanggaran || []).length} icon="fa-triangle-exclamation" color="bg-rose-600" />
+                    <StatCard title="Sesi Konseling" value={(db.Data_Konseling || []).length} icon="fa-comments" color="bg-emerald-600" />
+                    <StatCard title="Prestasi Siswa" value={(db.Data_Prestasi || []).length} icon="fa-trophy" color="bg-amber-500" />
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+                      <h3 className="font-bold text-slate-800 mb-3">Pelanggaran Terbaru</h3>
+                      <div className="space-y-2">
+                        {(db.Data_Pelanggaran || []).slice(-5).reverse().map((p, i) => (
+                          <div key={i} className="p-3 rounded-lg bg-slate-50 border border-slate-100 flex justify-between items-center text-sm">
+                            <div>
+                              <p className="font-semibold text-slate-800">{p.nama_siswa} <span className="text-xs text-slate-500">({p.kelas})</span></p>
+                              <p className="text-xs text-slate-600">{p.jenis_pelanggaran}</p>
+                            </div>
+                            <span className="px-2 py-1 text-xs font-bold bg-rose-100 text-rose-700 rounded-md">+{p.poin} Poin</span>
+                          </div>
+                        ))}
+                        {(db.Data_Pelanggaran || []).length === 0 && <p className="text-sm text-slate-400">Belum ada data pelanggaran.</p>}
+                      </div>
+                    </div>
+                    <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+                      <h3 className="font-bold text-slate-800 mb-3">Siswa Perlu Perhatian (Poin Tertinggi)</h3>
+                      <div className="space-y-2">
+                        {[...siswaWithPoin].sort((a, b) => b.hitung_poin - a.hitung_poin).slice(0, 5).map((s, i) => (
+                          <div key={i} className="p-3 rounded-lg bg-slate-50 border border-slate-100 flex justify-between items-center text-sm">
+                            <div>
+                              <p className="font-semibold text-slate-800">{s.nama}</p>
+                              <p className="text-xs text-slate-500">{s.kelas}</p>
+                            </div>
+                            <span className={`px-2.5 py-1 text-xs font-bold rounded-md ${s.hitung_poin >= 50 ? 'bg-red-100 text-red-700' : s.hitung_poin >= 20 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                              {s.hitung_poin} Poin
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* MASTER SISWA */}
+              {activeTab === 'siswa' && (
+                <CrudModule
+                  title="Data Master Siswa"
+                  items={db.Data_Siswa || []}
+                  search={search}
+                  setSearch={setSearch}
+                  fields={[
+                    { name: 'nis', label: 'NIS', required: true },
+                    { name: 'nama', label: 'Nama Lengkap', required: true },
+                    { name: 'kelas', label: 'Kelas', required: true },
+                    { name: 'jk', label: 'JK (L/P)', type: 'select', options: ['L', 'P'] },
+                    { name: 'nama_ortu', label: 'Nama Orang Tua' },
+                    { name: 'no_hp_ortu', label: 'No. HP Ortu' }
+                  ]}
+                  columns={['nis', 'nama', 'kelas', 'jk', 'nama_ortu', 'no_hp_ortu']}
+                  headers={['NIS', 'Nama', 'Kelas', 'JK', 'Orang Tua', 'No. HP']}
+                  onSave={(data) => apiPost('Data_Siswa', 'create', data)}
+                  onDelete={(id) => apiPost('Data_Siswa', 'delete', null, id)}
+                  onExportPDF={() => exportTablePDF('Data Master Siswa', ['NIS', 'Nama', 'Kelas', 'JK', 'Orang Tua'], (db.Data_Siswa || []).map(s => [s.nis, s.nama, s.kelas, s.jk, s.nama_ortu]))}
+                  extraHeader={
+                    <label className="cursor-pointer px-3 py-2 text-xs font-medium bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition inline-flex items-center gap-1.5">
+                      <i className="fa-solid fa-file-excel"></i> Import Excel
+                      <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImportExcel} />
+                    </label>
+                  }
+                />
+              )}
+
+              {/* ABSENSI HARIAN */}
+              {activeTab === 'absensi' && (
+                <CrudModule
+                  title="Absensi Harian BK"
+                  items={db.Data_Absensi || []}
+                  search={search} setSearch={setSearch}
+                  fields={[
+                    { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
+                    { name: 'nama_siswa', label: 'Nama Siswa', type: 'select', options: (db.Data_Siswa || []).map(s => s.nama), required: true },
+                    { name: 'kelas', label: 'Kelas' },
+                    { name: 'status', label: 'Status', type: 'select', options: ['Hadir', 'Sakit', 'Izin', 'Alpha'], required: true },
+                    { name: 'keterangan', label: 'Keterangan' }
+                  ]}
+                  columns={['tanggal', 'nama_siswa', 'kelas', 'status', 'keterangan']}
+                  headers={['Tanggal', 'Nama Siswa', 'Kelas', 'Status', 'Keterangan']}
+                  onSave={(data) => apiPost('Data_Absensi', 'create', data)}
+                  onDelete={(id) => apiPost('Data_Absensi', 'delete', null, id)}
+                  onExportPDF={() => exportTablePDF('Rekap Absensi Harian', ['Tanggal', 'Nama', 'Kelas', 'Status', 'Ket'], (db.Data_Absensi || []).map(a => [a.tanggal, a.nama_siswa, a.kelas, a.status, a.keterangan]))}
+                />
+              )}
+
+              {/* BUKU KASUS / PELANGGARAN */}
+              {activeTab === 'kasus' && (
+                <CrudModule
+                  title="Buku Kasus & Pelanggaran"
+                  items={db.Data_Pelanggaran || []}
+                  search={search} setSearch={setSearch}
+                  fields={[
+                    { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
+                    { name: 'nama_siswa', label: 'Nama Siswa', type: 'select', options: (db.Data_Siswa || []).map(s => s.nama), required: true },
+                    { name: 'kelas', label: 'Kelas' },
+                    { name: 'jenis_pelanggaran', label: 'Jenis Pelanggaran', required: true },
+                    { name: 'poin', label: 'Poin', type: 'number', required: true },
+                    { name: 'tindak_lanjut', label: 'Tindak Lanjut' }
+                  ]}
+                  columns={['tanggal', 'nama_siswa', 'kelas', 'jenis_pelanggaran', 'poin', 'tindak_lanjut']}
+                  headers={['Tanggal', 'Nama Siswa', 'Kelas', 'Pelanggaran', 'Poin', 'Tindak Lanjut']}
+                  onSave={(data) => apiPost('Data_Pelanggaran', 'create', { ...data, guru_bk: config.guru_bk })}
+                  onDelete={(id) => apiPost('Data_Pelanggaran', 'delete', null, id)}
+                  onExportPDF={() => exportTablePDF('Buku Kasus Pelanggaran', ['Tanggal', 'Nama', 'Kelas', 'Pelanggaran', 'Poin'], (db.Data_Pelanggaran || []).map(p => [p.tanggal, p.nama_siswa, p.kelas, p.jenis_pelanggaran, p.poin]))}
+                />
+              )}
+
+              {/* PANTAUAN SISWA */}
+              {activeTab === 'pantauan' && (
+                <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <h3 className="font-bold text-slate-800">Pantauan Akumulasi Poin Siswa</h3>
+                    <button onClick={() => exportTablePDF('Laporan Pantauan Siswa', ['NIS', 'Nama', 'Kelas', 'Total Poin', 'Status'], siswaWithPoin.map(s => [s.nis, s.nama, s.kelas, s.hitung_poin, s.hitung_poin >= 50 ? 'Bahaya' : s.hitung_poin >= 20 ? 'Waspada' : 'Aman']))}
+                      className="px-3 py-2 text-xs font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800"><i className="fa-solid fa-file-pdf mr-1"></i> Export PDF</button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-slate-900 text-white text-xs uppercase">
+                        <tr><th className="px-4 py-3">NIS</th><th className="px-4 py-3">Nama</th><th className="px-4 py-3">Kelas</th><th className="px-4 py-3">Total Poin</th><th className="px-4 py-3">Status</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {siswaWithPoin.map(s => (
+                          <tr key={s.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-3">{s.nis}</td>
+                            <td className="px-4 py-3 font-medium">{s.nama}</td>
+                            <td className="px-4 py-3">{s.kelas}</td>
+                            <td className="px-4 py-3 font-bold">{s.hitung_poin}</td>
+                            <td className="px-4 py-3">
+                              <span className={`px-2 py-1 text-xs font-semibold rounded-md ${s.hitung_poin >= 50 ? 'bg-red-100 text-red-700' : s.hitung_poin >= 20 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                                {s.hitung_poin >= 50 ? 'Panggilan Ortu' : s.hitung_poin >= 20 ? 'Pembinaan' : 'Aman'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SURAT PANGGILAN */}
+              {activeTab === 'panggilan' && (
+                <CrudModule
+                  title="Surat Panggilan Orang Tua"
+                  items={db.Data_Panggilan || []}
+                  search={search} setSearch={setSearch}
+                  fields={[
+                    { name: 'nomor_surat', label: 'Nomor Surat', required: true },
+                    { name: 'tanggal_surat', label: 'Tgl Surat', type: 'date', required: true },
+                    { name: 'nama_siswa', label: 'Nama Siswa', type: 'select', options: (db.Data_Siswa || []).map(s => s.nama), required: true },
+                    { name: 'kelas', label: 'Kelas' },
+                    { name: 'tanggal_hadir', label: 'Tgl Hadir', type: 'date', required: true },
+                    { name: 'waktu_hadir', label: 'Waktu Hadir (mis: 09:00 WIB)' },
+                    { name: 'perihal', label: 'Perihal / Keperluan', required: true }
+                  ]}
+                  columns={['nomor_surat', 'nama_siswa', 'kelas', 'tanggal_hadir', 'perihal']}
+                  headers={['No. Surat', 'Siswa', 'Kelas', 'Tgl Hadir', 'Perihal']}
+                  onSave={(data) => apiPost('Data_Panggilan', 'create', { ...data, status: 'Terkirim' })}
+                  onDelete={(id) => apiPost('Data_Panggilan', 'delete', null, id)}
+                  customAction={(row) => (
+                    <button onClick={() => printSuratPanggilan(row)} className="px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 mr-1" title="Cetak PDF + Barcode">
+                      <i className="fa-solid fa-print"></i>
+                    </button>
+                  )}
+                />
+              )}
+
+              {/* BUKU KONSELING */}
+              {activeTab === 'konseling' && (
+                <CrudModule
+                  title="Buku Layanan Konseling"
+                  items={db.Data_Konseling || []}
+                  search={search} setSearch={setSearch}
+                  fields={[
+                    { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
+                    { name: 'nama_siswa', label: 'Nama Siswa', type: 'select', options: (db.Data_Siswa || []).map(s => s.nama), required: true },
+                    { name: 'kelas', label: 'Kelas' },
+                    { name: 'kategori', label: 'Kategori', type: 'select', options: ['Pribadi', 'Sosial', 'Belajar', 'Karir'] },
+                    { name: 'permasalahan', label: 'Permasalahan', required: true },
+                    { name: 'solusi', label: 'Solusi / Hasil' },
+                    { name: 'status', label: 'Status', type: 'select', options: ['Proses', 'Selesai'] }
+                  ]}
+                  columns={['tanggal', 'nama_siswa', 'kategori', 'permasalahan', 'status']}
+                  headers={['Tanggal', 'Nama Siswa', 'Kategori', 'Permasalahan', 'Status']}
+                  onSave={(data) => apiPost('Data_Konseling', 'create', { ...data, guru_bk: config.guru_bk })}
+                  onDelete={(id) => apiPost('Data_Konseling', 'delete', null, id)}
+                  onExportPDF={() => exportTablePDF('Buku Layanan Konseling', ['Tanggal', 'Nama', 'Kategori', 'Masalah', 'Status'], (db.Data_Konseling || []).map(k => [k.tanggal, k.nama_siswa, k.kategori, k.permasalahan, k.status]))}
+                />
+              )}
+
+              {/* PRESTASI */}
+              {activeTab === 'prestasi' && (
+                <CrudModule
+                  title="Data Prestasi Siswa"
+                  items={db.Data_Prestasi || []}
+                  search={search} setSearch={setSearch}
+                  fields={[
+                    { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
+                    { name: 'nama_siswa', label: 'Nama Siswa', type: 'select', options: (db.Data_Siswa || []).map(s => s.nama), required: true },
+                    { name: 'kelas', label: 'Kelas' },
+                    { name: 'nama_prestasi', label: 'Nama Prestasi / Lomba', required: true },
+                    { name: 'tingkat', label: 'Tingkat', type: 'select', options: ['Sekolah', 'Kota/Kab', 'Provinsi', 'Nasional', 'Internasional'] },
+                    { name: 'peringkat', label: 'Peringkat' }
+                  ]}
+                  columns={['tanggal', 'nama_siswa', 'kelas', 'nama_prestasi', 'tingkat', 'peringkat']}
+                  headers={['Tanggal', 'Nama', 'Kelas', 'Prestasi', 'Tingkat', 'Peringkat']}
+                  onSave={(data) => apiPost('Data_Prestasi', 'create', data)}
+                  onDelete={(id) => apiPost('Data_Prestasi', 'delete', null, id)}
+                  onExportPDF={() => exportTablePDF('Data Prestasi Siswa', ['Tanggal', 'Nama', 'Prestasi', 'Tingkat', 'Peringkat'], (db.Data_Prestasi || []).map(p => [p.tanggal, p.nama_siswa, p.nama_prestasi, p.tingkat, p.peringkat]))}
+                />
+              )}
+
+              {/* HOME VISIT */}
+              {activeTab === 'homevisit' && (
+                <CrudModule
+                  title="Laporan Home Visit"
+                  items={db.Data_HomeVisit || []}
+                  search={search} setSearch={setSearch}
+                  fields={[
+                    { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
+                    { name: 'nama_siswa', label: 'Nama Siswa', type: 'select', options: (db.Data_Siswa || []).map(s => s.nama), required: true },
+                    { name: 'kelas', label: 'Kelas' },
+                    { name: 'tujuan', label: 'Tujuan Kunjungan', required: true },
+                    { name: 'hasil_kunjungan', label: 'Hasil Kunjungan', required: true }
+                  ]}
+                  columns={['tanggal', 'nama_siswa', 'kelas', 'tujuan', 'hasil_kunjungan']}
+                  headers={['Tanggal', 'Nama', 'Kelas', 'Tujuan', 'Hasil']}
+                  onSave={(data) => apiPost('Data_HomeVisit', 'create', { ...data, guru_bk: config.guru_bk })}
+                  onDelete={(id) => apiPost('Data_HomeVisit', 'delete', null, id)}
+                  onExportPDF={() => exportTablePDF('Laporan Home Visit', ['Tanggal', 'Nama', 'Kelas', 'Tujuan', 'Hasil'], (db.Data_HomeVisit || []).map(h => [h.tanggal, h.nama_siswa, h.kelas, h.tujuan, h.hasil_kunjungan]))}
+                />
+              )}
+
+              {/* PENGATURAN API */}
+              {activeTab === 'pengaturan' && (
+                <div className="max-w-xl bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+                  <h3 className="font-bold text-slate-800 mb-2">Konfigurasi Koneksi Google Apps Script</h3>
+                  <p className="text-xs text-slate-500 mb-4">Masukkan URL Web App hasil Deploy dari file <code>backend/Code.gs</code> agar aplikasi terhubung ke Google Sheets Anda.</p>
+                  <input type="url" value={apiUrl} onChange={e => setApiUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/..../exec"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm mb-3 focus:ring-2 focus:ring-blue-500 outline-none" />
+                  <button onClick={() => { localStorage.setItem('sipbk_api_url', apiUrl); fetchAllData(apiUrl); }}
+                    className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700">
+                    Simpan & Hubungkan
+                  </button>
+                </div>
+              )}
+            </main>
+          </div>
+        </div>
+      );
+    }
+
+    function StatCard({ title, value, icon, color }) {
+      return (
+        <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm flex items-center gap-4">
+          <div className={`w-12 h-12 rounded-xl ${color} text-white flex items-center justify-center text-xl shadow`}>
+            <i className={`fa-solid ${icon}`}></i>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500 font-medium">{title}</p>
+            <p className="text-2xl font-bold text-slate-800">{value}</p>
+          </div>
+        </div>
+      );
+    }
+
+    function CrudModule({ title, items, search, setSearch, fields, columns, headers, onSave, onDelete, onExportPDF, extraHeader, customAction }) {
+      const [showForm, setShowForm] = useState(false);
+      const [form, setForm] = useState({});
+
+      const filtered = useMemo(() => {
+        if (!search) return items;
+        const q = search.toLowerCase();
+        return items.filter(row => Object.values(row).some(v => String(v).toLowerCase().includes(q)));
+      }, [items, search]);
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        const ok = await onSave(form);
+        if (ok) { setForm({}); setShowForm(false); }
+      };
+
+      return (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-xs">
+              <i className="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari data..."
+                className="w-full pl-8 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {extraHeader}
+              {onExportPDF && (
+                <button onClick={onExportPDF} className="px-3 py-2 text-xs font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800">
+                  <i className="fa-solid fa-file-pdf mr-1"></i> PDF
+                </button>
+              )}
+              <button onClick={() => setShowForm(!showForm)} className="px-3 py-2 text-xs font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                <i className={`fa-solid ${showForm ? 'fa-xmark' : 'fa-plus'} mr-1`}></i> {showForm ? 'Tutup' : 'Tambah Data'}
+              </button>
+            </div>
+          </div>
+
+          {showForm && (
+            <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {fields.map(f => (
+                <div key={f.name}>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">{f.label}</label>
+                  {f.type === 'select' ? (
+                    <select required={f.required} value={form[f.name] || ''} onChange={e => setForm({ ...form, [f.name]: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-blue-500">
+                      <option value="">-- Pilih --</option>
+                      {(f.options || []).map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                    </select>
+                  ) : (
+                    <input type={f.type || 'text'} required={f.required} value={form[f.name] || ''}
+                      onChange={e => setForm({ ...form, [f.name]: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500" />
+                  )}
+                </div>
+              ))}
+              <div className="md:col-span-2 lg:col-span-3 flex justify-end">
+                <button type="submit" className="px-5 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700">Simpan Data</button>
+              </div>
+            </form>
+          )}
+
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-900 text-white text-xs uppercase">
+                  <tr>
+                    {headers.map(h => <th key={h} className="px-4 py-3 whitespace-nowrap">{h}</th>)}
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.map(row => (
+                    <tr key={row.id} className="hover:bg-slate-50">
+                      {columns.map(c => <td key={c} className="px-4 py-3 whitespace-nowrap">{row[c] || '-'}</td>)}
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        {customAction && customAction(row)}
+                        <button onClick={() => onDelete(row.id)} className="px-2 py-1 text-xs bg-rose-100 text-rose-700 rounded hover:bg-rose-200" title="Hapus">
+                          <i className="fa-solid fa-trash"></i>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {filtered.length === 0 && (
+                    <tr><td colSpan={headers.length + 1} className="px-4 py-8 text-center text-slate-400">Tidak ada data ditemukan.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
