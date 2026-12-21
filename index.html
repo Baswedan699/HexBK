@@ -41,7 +41,7 @@ const today = () => new Date().toLocaleDateString('en-CA');
 const base = ['tanggal:date','nis:siswa'];
 // kolom:tipe:pilihan
 const MODULES = {
-  Siswa: {sheet:'Data_Siswa', title:'Master Siswa', f:['nis','nama','kelas','jk:select:L|P','wali','telepon']},
+  Siswa: {sheet:'Data_Siswa', title:'Master Siswa', f:['nis','nama','kelas','jk:select:L|P','wali','telepon','hp_ortu','alamat','status:select:Aktif|Tidak aktif']},
   Kasus: {sheet:'Data_Pelanggaran', title:'Buku Kasus', f:[...base,'jenis','poin:number','tindakan:area']},
   Konseling: {sheet:'Data_Konseling', title:'Buku Konseling', f:[...base,'layanan:select:Pribadi|Sosial|Belajar|Karier','masalah:area','solusi:area','tindak_lanjut']},
   Prestasi: {sheet:'Data_Prestasi', title:'Prestasi', f:[...base,'prestasi','tingkat:select:Sekolah|Kabupaten|Provinsi|Nasional|Internasional']},
@@ -50,6 +50,8 @@ const MODULES = {
 };
 const MENU = {Dashboard:'Dashboard', Absensi:'Absensi Harian', Siswa:'Master Siswa', Kasus:'Buku Kasus', Pantauan:'Pantauan Siswa', Panggilan:'Surat Panggilan', Konseling:'Buku Konseling', Prestasi:'Prestasi', HomeVisit:'Home Visit', Pengaturan:'Pengaturan'};
 const ICON = {Dashboard:'🏠', Absensi:'🗓️', Siswa:'🎓', Kasus:'📕', Pantauan:'🔎', Panggilan:'✉️', Konseling:'💬', Prestasi:'🏆', HomeVisit:'🏡', Pengaturan:'⚙️'};
+// judul kolom template Excel -> kolom aplikasi
+const ALIAS = {nisn:'nis', no_hp:'telepon', nama_ortu:'wali'};
 const label = k => k.replace(/_/g,' ').replace(/^./, c => c.toUpperCase());
 const cols = m => m.f.flatMap(s => { const k = s.split(':')[0]; return k === 'nis' && s.endsWith('siswa') ? ['nis','nama','kelas'] : [k]; });
 
@@ -107,7 +109,7 @@ function Crud({m, data, save, config, draft, clearDraft}) {
     const file = e.target.files[0]; if (!file) return;
     const wb = XLSX.read(await file.arrayBuffer());
     const list = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:'', raw:false})
-      .map(r => Object.fromEntries(Object.entries(r).map(([k,v]) => [k.trim().toLowerCase(), String(v).trim()])))
+      .map(r => Object.fromEntries(Object.entries(r).map(([k,v]) => { const h = k.trim().toLowerCase(); return [ALIAS[h] || h, String(v).trim()]; })))
       .filter(r => r.nis && r.nama);
     e.target.value = '';
     if (!list.length) return alert('Tidak ada baris dengan kolom NIS dan Nama.');
